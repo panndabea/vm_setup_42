@@ -75,114 +75,253 @@ After installation, reboot the VM.
 
 ---
 
-## 4. Install SSH Server inside the VM
+## 4. Install SSH Server inside the VM (precise steps)
 
-Open a terminal in the VM and run:
+Run these commands inside the VM as the `student` user:
 
-```bash
-sudo apt update
-sudo apt install -y openssh-server
-sudo systemctl enable ssh
-sudo systemctl start ssh
+1. Update packages and install OpenSSH:
+   ```bash
+   sudo apt update
+   sudo apt install -y openssh-server
+   ```
 
-# optional: check status
-systemctl status ssh
-```
+2. Enable and start the SSH service:
+   ```bash
+   sudo systemctl enable --now ssh
+   ```
 
----
+3. Optional: allow SSH through UFW (Ubuntu firewall):
+   ```bash
+   sudo ufw allow OpenSSH
+   sudo ufw enable   # only if you want the firewall active on the VM
+   sudo ufw status
+   ```
 
-## 5. Get the VM’s IP
+4. Verify SSH is listening:
+   ```bash
+   ss -tlnp | grep ':22'   # should show sshd listening on 0.0.0.0:22 or the guest IP:22
+   sudo systemctl status ssh
+   ```
 
-Inside the VM, run:
-
-```bash
-ip a
-```
-
-Look for the IP address on the bridged interface, e.g. `192.168.x.y`. This is the VM’s SSH address.
-
----
-
-## 6. Configure Password-less SSH (host machine)
-
-This is performed on the **host** (the school computer running VirtualBox), once per computer.
-
-Step 1 — Generate an SSH key pair (do once per host):
-
-```bash
-ssh-keygen -t rsa -b 4096
-# Press ENTER for all prompts (accept defaults)
-# Keys are stored in ~/.ssh/id_rsa and ~/.ssh/id_rsa.pub
-```
-
-Step 2 — Copy the public key to the VM (replace with the VM IP):
-
-```bash
-ssh-copy-id student@192.168.x.y
-```
-
-If `ssh-copy-id` is not available:
-
-```bash
-cat ~/.ssh/id_rsa.pub | ssh student@192.168.x.y "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
-```
-
-Test the connection:
-
-```bash
-ssh student@192.168.x.y
-# Should log in without asking for a password
-```
+Notes:
+- If Adapter is "Bridged", sshd will be reachable directly on the VM's LAN IP (no port-forwarding required).
+- If Adapter is "NAT", use VirtualBox port forwarding to reach guest port 22 from the host.
 
 ---
 
-## 7. VS Code Remote - SSH Setup
+## 5. Get the VM's IP (quick & reliable)
 
-1. Install the extension:
-   - In VS Code: Extensions → search for "Remote - SSH" → Install
+Inside the VM, run one of:
 
-2. Add an SSH config entry:
-   - Open the SSH config file:
-     - Command Palette → `Remote-SSH: Open SSH Config File`
-   - Add this entry (replace `192.168.x.y` with the VM IP):
+- Preferred (shows IPv4 addresses):
+  ```bash
+  hostname -I
+  ```
+  or
+  ```bash
+  ip -4 addr show scope global
+  ```
 
-```text
-Host student-ubuntu
-    HostName 192.168.x.y
-    User student
-    IdentityFile ~/.ssh/id_rsa
+- Inspect all interfaces:
+  ```bash
+  ip a
+  ```
+
+Interpretation:
+- Bridged: use the LAN-range address (e.g., 192.168.x.y). SSH to `student@192.168.x.y`.
+- NAT: guest IP will be in VirtualBox NAT subnet (e.g., 10.0.2.15) and is not directly reachable from the host without port forwarding.
+
+---
+
+## 6. Configure password-less SSH (on the host) — use ed25519 key named ed2334_id_ed25519
+
+Perform these steps on the host machine (the physical school PC running VirtualBox).
+
+1. Create an ed25519 keypair (example filename: ed2334_id_ed25519):
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/ed2334_id_ed25519 -C "student-host-key" -N ""
+   ```
+   - -t ed25519: modern, compact key algorithm
+   - -f: sets the filename (keeps other keys separate)
+   - -N "": creates key without passphrase; omit -N "" if you want a passphrase
+
+2. Copy the public key to the VM:
+
+- If VM is reachable by IP (Bridged):
+  ```bash
+  ssh-copy-id -i ~/.ssh/ed2334_id_ed25519.pub student@192.168.x.y
+  ```
+  or if ssh-copy-id is unavailable:
+  ```bash
+  cat ~/.ssh/ed2334_id_ed25519.pub | ssh student@192.168.x.y "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+  ```
+
+- If VM uses NAT + port-forwarding (host port 2222 forwarded to guest 22), copy using the forwarded host port:
+  ```bash
+  ssh-copy-id -i ~/.ssh/ed2334_id_ed25519.pub "-p 2222 student@127.0.0.1"
+  ```
+  or:
+  ```bash
+  cat ~/.ssh/ed2334_id_ed25519.pub | ssh -p 2222 student@127.0.0.1 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+  ```
+
+3. Test login (no password prompt):
+   - For bridged:
+     ```bash
+     ssh -i ~/.ssh/ed2334_id_ed25519 student@192.168.x.y
+     ```
+   - For NAT+port-forward:
+     ```bash
+     ssh -i ~/.ssh/ed2334_id_ed25519 -p 2222 student@127.0.0.1
+     ```
+
+If the connection succeeds without asking for a password, passwordless SSH is correctly configured.
+
+---
+
+## 7. VirtualBox port-forwarding (what to forward and where)
+
+Recommendation:
+- Preferred: use Bridged Adapter → each VM receives a LAN IP → no port forwarding required.
+- If Bridged isn't possible, use NAT with port forwarding from host -> guest port 22.
+
+A. GUI method (VirtualBox Manager)
+1. Power off the VM.
+2. Select VM → Settings → Network.
+3. Ensure Adapter 1 is "Attached to: NAT".
+4. Open "Advanced" → click "Port Forwarding".
+5. Add a rule:
+   - Name: SSH
+   - Protocol: TCP
+   - Host IP: 127.0.0.1 (leave blank to listen on all host interfaces)
+   - Host Port: 2222  (choose a unique host port per host/VM)
+   - Guest IP: (leave blank or enter guest IP such as 10.0.2.15)
+   - Guest Port: 22
+6. Save settings and start the VM.
+7. Connect from host to the VM with:
+   ```bash
+   ssh -i ~/.ssh/ed2334_id_ed25519 -p 2222 student@127.0.0.1
+   ```
+
+B. Command-line (VBoxManage)
+```bash
+# Example: add rule "guestssh" forwarding host 2222 -> guest 22 on Adapter1
+VBoxManage modifyvm "student-ubuntu" --natpf1 "guestssh,tcp,127.0.0.1,2222,,22"
+```
+- To delete the rule:
+```bash
+VBoxManage modifyvm "student-ubuntu" --natpf1 delete "guestssh"
 ```
 
-3. Connect from VS Code:
-   - Remote SSH → Connect to Host → `student-ubuntu`
-
-Note: If each host has a different VM IP, update the config on each workstation accordingly.
-
----
-
-## 8. Replication Checklist (do on each of the 42 workstations)
-
-Follow these steps on each workstation to produce identical VMs:
-
-1. Install VirtualBox  
-2. Copy the Ubuntu ISO to the workstation  
-3. Create the VM using the standardized settings above  
-4. Install Ubuntu Desktop in the VM  
-5. Install and enable SSH server in the VM  
-6. Generate a local SSH keypair on the host workstation  
-7. Copy the host public key to the VM (`~/.ssh/authorized_keys`)  
-8. Add the SSH config entry for VS Code on the host
-
-When complete on all 42 machines, each will run identical Ubuntu Desktop VMs and accept key-based SSH connections accessible via VS Code.
+Notes on host port selection:
+- If multiple VMs run on the same host, each forwarded host port must be unique (e.g., 2221, 2222, 2223).
+- If you use 127.0.0.1 as Host IP, the forwarded port is only accessible on the host itself. Leaving Host IP blank (or using 0.0.0.0) exposes the port to the host network — only do that if you intend remote access from other machines.
 
 ---
 
-## 9. Troubleshooting & Tips
+## 8. VS Code Remote - SSH Setup (exact config examples)
 
-- If VM networking shows no IP, verify the VM's Adapter is set to the correct bridged interface and that the host network allows multiple MAC addresses.  
-- Ensure firewall settings on the host or network do not block SSH.  
-- If using multiple hosts with same hostname, use unique Host entries in `~/.ssh/config` (e.g., `student-ubuntu-01`, etc.).  
-- Keep the Ubuntu ISO version identical across all installs to avoid software/version drift.
+1. Install the "Remote - SSH" extension in VS Code.
+
+2. Open your SSH config file in VS Code:
+   - Command Palette → Remote-SSH: Open SSH Configuration File...
+   - Choose the config file (usually ~/.ssh/config).
+
+3. Add one of these entries depending on networking mode:
+
+- If Bridged (VM IP 192.168.x.y):
+  ```
+  Host student-ubuntu
+      HostName 192.168.x.y
+      User student
+      IdentityFile ~/.ssh/ed2334_id_ed25519
+      IdentitiesOnly yes
+  ```
+
+- If NAT + port forwarded to host 2222 (connect via localhost):
+  ```
+  Host student-ubuntu-local
+      HostName 127.0.0.1
+      Port 2222
+      User student
+      IdentityFile ~/.ssh/ed2334_id_ed25519
+      IdentitiesOnly yes
+  ```
+
+4. Connect: Remote-SSH → Connect to Host → choose the Host entry you added.
+
+Troubleshooting VS Code SSH:
+- Use the "Remote - SSH" output channel to view connection logs.
+- Ensure private key file permissions:
+  ```bash
+  chmod 600 ~/.ssh/ed2334_id_ed25519
+  ```
 
 ---
 
+## 9. Replication Checklist (clear, per workstation)
+
+On each of the 42 school workstations, perform:
+
+1. Install VirtualBox.  
+2. Copy the same Ubuntu Desktop ISO to the workstation.  
+3. Create VM `student-ubuntu` with standardized settings.  
+4. Network decision:
+   - Prefer: Adapter 1 → Bridged Adapter (recommended).
+   - Alternative: Adapter 1 → NAT and add port-forwarding (host port 2222 → guest 22). If you use NAT and run multiple VMs on a host, ensure each host port is unique.  
+5. Install Ubuntu Desktop in the VM and create user `student`.  
+6. In VM: install and enable SSH server (see section 4).  
+7. On host: generate ed25519 keypair named `ed2334_id_ed25519`:
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/ed2334_id_ed25519 -N ""
+   ```
+8. Copy host public key to VM's `~/.ssh/authorized_keys` (see section 6).  
+9. Add the appropriate SSH config entry for VS Code (section 8).  
+10. Verify: From host, SSH into VM (bridged or NAT+port) using the new key, then connect with VS Code.
+
+---
+
+## 10. Troubleshooting & Tips (precise actions)
+
+- No IP shown in VM:
+  - Check VirtualBox → VM Settings → Network → Adapter type and "Cable connected".
+  - If Bridged: ensure host network allows multiple MAC addresses (some networks block them).
+  - Restart the VM network:
+    ```bash
+    sudo systemctl restart NetworkManager
+    sudo dhclient -v
+    ```
+
+- SSH authentication failing:
+  - Confirm `authorized_keys` on VM:
+    ```bash
+    ls -l ~/.ssh
+    sed -n '1,120p' ~/.ssh/authorized_keys
+    ```
+  - Ensure permissions:
+    ```bash
+    chmod 700 ~/.ssh
+    chmod 600 ~/.ssh/authorized_keys
+    ```
+  - On host, ensure private key permissions:
+    ```bash
+    chmod 600 ~/.ssh/ed2334_id_ed25519
+    ```
+
+- Port-forwarding not working:
+  - Make sure the VM is powered off when editing some GUI settings (recommended).
+  - Verify rules with VBoxManage:
+    ```bash
+    VBoxManage showvminfo "student-ubuntu" --machinereadable | grep natpf
+    ```
+  - Test connectivity:
+    ```bash
+    nc -vz 127.0.0.1 2222
+    ssh -v -i ~/.ssh/ed2334_id_ed25519 -p 2222 student@127.0.0.1
+    ```
+
+- Multiple identical hostnames: use unique SSH Host entries in `~/.ssh/config` (e.g., `student-ubuntu-01`, `student-ubuntu-02`) and/or unique host ports for NAT.
+
+- Security note: keys without passphrases on shared machines are higher risk — ensure filesystem and account security, and consider passphrases or agent usage.
+
+---
