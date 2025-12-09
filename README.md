@@ -177,24 +177,7 @@ When complete on all 42 machines, each will run identical Ubuntu Desktop VMs and
 
 ---
 
-## 9. Optional: Automation (recommended for speed)
-
-If you'd like to automate the 42-machine setup, you can create:
-
-- A VirtualBox creation script (VBoxManage commands)
-- An SSH provisioning script (apt installs, user creation)
-- A preseed or cloud-init style automated install config for Ubuntu
-
-I can generate:
-- VBoxManage scripts to create & configure VMs
-- shell scripts to run inside the VM to install SSH and other packages
-- an automated installer config (seed file) to fully automate the VM install
-
-This can reduce a manual 42-machine setup to ~15 minutes.
-
----
-
-## 10. Troubleshooting & Tips
+## 9. Troubleshooting & Tips
 
 - If VM networking shows no IP, verify the VM's Adapter is set to the correct bridged interface and that the host network allows multiple MAC addresses.  
 - Ensure firewall settings on the host or network do not block SSH.  
@@ -203,10 +186,3 @@ This can reduce a manual 42-machine setup to ~15 minutes.
 
 ---
 
-## Summary
-
-After following this guide, all 42 systems will:
-
-- Run identical Ubuntu Desktop VMs
-- Accept SSH connections without passwords (key-based)
-- Be accessible through VS Code Remote - SSH
